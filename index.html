@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Yan記帳">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" type="image/png" href="icon.png">
+<title>Yan記帳</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, "PingFang HK", "Microsoft JhengHei", sans-serif; margin: 0; padding: 16px 14px 110px; background: #f6f6f4; color: #1c1c1a; }
+  @media (prefers-color-scheme: dark) { body { background: #171716; color: #f2f2ef; } .chip { background:#262624 !important; border-color:#3d3d3a !important; color:#f2f2ef; } input { background:#262624 !important; color:#f2f2ef; border-color:#3d3d3a !important; } }
+  h1 { font-size: 20px; margin: 2px 0 12px; }
+  h2 { font-size: 17px; margin: 18px 0 10px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 9px; }
+  .chip { flex: 1 1 30%; min-height: 52px; padding: 10px 6px; font-size: 15px; border: 1.5px solid #cfcfc9; border-radius: 12px; background: #fff; cursor: pointer; }
+  .chip.sel { background: #1c6b3c !important; color: #fff; border-color: #1c6b3c; font-weight: 700; }
+  .miss { outline: 2.5px solid #d43a2f; outline-offset: 2px; }
+  input { width: 100%; font-size: 20px; padding: 13px; border: 1.5px solid #cfcfc9; border-radius: 12px; background: #fff; }
+  input.small { font-size: 16px; padding: 11px; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); background: inherit; }
+  #submit { width: 100%; min-height: 58px; font-size: 19px; font-weight: 700; border: none; border-radius: 14px; background: #1c6b3c; color: #fff; cursor: pointer; }
+  #submit:disabled { opacity: .55; }
+  #msg { text-align: center; font-size: 16px; margin-top: 12px; min-height: 22px; }
+  #again { display: none; width: 100%; min-height: 52px; margin-top: 10px; font-size: 17px; border-radius: 12px; border: 1.5px solid #1c6b3c; background: transparent; color: inherit; cursor: pointer; }
+  .err { color: #d43a2f; font-weight: 700; }
+  #lock { position: fixed; inset: 0; background: inherit; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
+  #lock h1 { font-size: 24px; margin-bottom: 8px; }
+  #lock p { opacity: .7; margin: 0 0 18px; font-size: 15px; }
+  #codeInput { max-width: 320px; text-align: center; font-size: 22px; letter-spacing: 2px; }
+  #unlockBtn { width: 100%; max-width: 320px; min-height: 54px; margin-top: 14px; font-size: 18px; font-weight: 700; border: none; border-radius: 14px; background: #1c6b3c; color: #fff; cursor: pointer; }
+  #unlockBtn:disabled { opacity: .55; }
+  #lockMsg { margin-top: 14px; font-size: 16px; min-height: 22px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="lock">
+  <h1>🔒 Yan記帳</h1>
+  <p>請輸入認證碼先可以記帳</p>
+  <input id="codeInput" type="text" placeholder="認證碼" autocomplete="off">
+  <button id="unlockBtn" type="button">進入</button>
+  <div id="lockMsg"></div>
+</div>
+
+<div id="app" style="display:none;">
+<h1>Yan記帳</h1>
+<h2>信用卡</h2>
+<div class="grid" id="cards"></div>
+<h2>消費類別</h2>
+<div class="grid" id="cats"></div>
+<button id="toggleCats" type="button" style="margin-top:9px;min-height:44px;padding:8px 14px;font-size:14px;border-radius:10px;border:1.5px dashed #999;background:transparent;color:inherit;cursor:pointer;">顯示全部類別</button>
+<h2>金額 HK$</h2>
+<input id="amount" type="number" inputmode="decimal" min="0" step="any" placeholder="例如 128">
+<h2>商戶／備註（可留空）</h2>
+<input id="merchant" class="small" type="text" placeholder="例如 惠康">
+<div id="bar">
+  <button id="submit">記低佢</button>
+  <div id="msg"></div>
+  <button id="again">再記一筆</button>
+</div>
+</div>
+
+<script>
+  var API_URL = 'https://script.google.com/macros/s/AKfycby_UgkWha7N0RM9SQM6845dPJADT_aJNoofHVclYBsnnpEe8xT2q0fxCymZL8phxak6Vg/exec';
+  var API_URL_ALT = 'https://script.google.com/a/*/macros/s/AKfycby_UgkWha7N0RM9SQM6845dPJADT_aJNoofHVclYBsnnpEe8xT2q0fxCymZL8phxak6Vg/exec';
+  var LS_KEY = 'yan_cc_code';
+  var savedCode = '';
+  try { savedCode = localStorage.getItem(LS_KEY) || ''; } catch (e) {}
+
+  function jsonp(params, done) {
+    jsonpAttempt(API_URL, params, function (res) {
+      if (res) { done(res); return; }
+      jsonpAttempt(API_URL_ALT, params, done);
+    });
+  }
+  function jsonpAttempt(baseUrl, params, done) {
+    var cbName = '__cb' + Date.now() + Math.floor(Math.random() * 100000);
+    var s = document.createElement('script');
+    var finished = false;
+    var timer = setTimeout(function () { finish(null); }, 15000);
+    function finish(res) {
+      if (finished) return; finished = true;
+      clearTimeout(timer);
+      try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+      if (s.parentNode) s.parentNode.removeChild(s);
+      done(res);
+    }
+    window[cbName] = function (res) { finish(res); };
+    s.onerror = function () { finish(null); };
+    var qs = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+    s.src = baseUrl + '?' + qs + '&callback=' + cbName;
+    document.body.appendChild(s);
+  }
+
+  var lockEl = document.getElementById('lock');
+  var appEl = document.getElementById('app');
+  var lockMsg = document.getElementById('lockMsg');
+  var unlockBtn = document.getElementById('unlockBtn');
+  var codeInput = document.getElementById('codeInput');
+
+  function unlock() {
+    lockEl.style.display = 'none';
+    appEl.style.display = '';
+  }
+  function lockWith(msg) {
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    savedCode = '';
+    appEl.style.display = 'none';
+    lockEl.style.display = 'flex';
+    unlockBtn.disabled = false;
+    lockMsg.innerHTML = msg ? '<span class="err">' + msg + '</span>' : '';
+  }
+  function tryCode(code, silent) {
+    unlockBtn.disabled = true;
+    lockMsg.textContent = silent ? '' : '驗證緊…';
+    jsonp({ fn: 'check', code: code }, function (res) {
+      if (res && res.ok) {
+        savedCode = code;
+        try { localStorage.setItem(LS_KEY, code); } catch (e) {}
+        unlock();
+      } else if (res && res.error === 'code') {
+        lockWith('認證碼唔啱');
+      } else if (silent) {
+        lockWith('');
+      } else {
+        unlockBtn.disabled = false;
+        lockMsg.innerHTML = '<span class="err">網絡出問題，再試一次</span>';
+      }
+    });
+  }
+  unlockBtn.onclick = function () {
+    var code = codeInput.value.trim();
+    if (!code) { lockMsg.innerHTML = '<span class="err">請輸入認證碼</span>'; return; }
+    tryCode(code, false);
+  };
+  codeInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') unlockBtn.onclick(); });
+  if (savedCode) { lockMsg.textContent = '驗證緊…'; tryCode(savedCode, true); }
+
+  var CARDS = ['恒生 MMPOWER','HSBC RED','AEON WAKUWAKU','中銀 SOGO Visa','安信 WeWa','HSBC EveryMile'];
+  var ALL_CATS = ['網購 - 一般','網購 - 指定商戶','指定商戶 - RED 8%','網上娛樂／服飾','手機支付','旅遊簽賬','海外實體 - 外幣','本地實體 - 一般','本地交通／咖啡輕食','其他','日本實體簽賬','SOGO 店內','指定Go商戶'];
+  var CARD_CATS = {
+    '恒生 MMPOWER': [['網購 - 指定商戶（8%）','網購 - 指定商戶'],['網上娛樂／服飾（8%）','網上娛樂／服飾'],['網購 - 一般（5%）','網購 - 一般'],['海外實體 - 外幣（4%）','海外實體 - 外幣']],
+    'HSBC RED': [['指定商戶 - RED 8%（8%）','指定商戶 - RED 8%'],['網購 - 一般（4%）','網購 - 一般'],['網購 - 指定商戶（4%）','網購 - 指定商戶']],
+    'AEON WAKUWAKU': [['網購 - 一般（6%）','網購 - 一般'],['網購 - 指定商戶（6%）','網購 - 指定商戶'],['日本實體簽賬（6%）','日本實體簽賬'],['本地實體 - 一般（餐飲 1%）','本地實體 - 一般']],
+    '中銀 SOGO Visa': [['手機支付（5.4%）','手機支付'],['SOGO 店內（5%）','SOGO 店內']],
+    '安信 WeWa': [['手機支付（4%）','手機支付'],['海外實體 - 外幣（4%）','海外實體 - 外幣']],
+    'HSBC EveryMile': [['網購 - 指定商戶（約2.5%）','網購 - 指定商戶'],['旅遊簽賬（約2.5%）','旅遊簽賬'],['海外實體 - 外幣（約2.5%）','海外實體 - 外幣'],['本地交通／咖啡輕食（約2.5%）','本地交通／咖啡輕食']]
+  };
+  var sel = { card: null, cat: null };
+  var showAllCats = false;
+
+  function buildCards() {
+    var box = document.getElementById('cards');
+    CARDS.forEach(function (t) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.textContent = t;
+      b.onclick = function () {
+        sel.card = t; sel.cat = null; showAllCats = false;
+        var kids = box.children;
+        for (var i = 0; i < kids.length; i++) kids[i].classList.toggle('sel', kids[i] === b);
+        box.classList.remove('miss');
+        renderCats();
+      };
+      box.appendChild(b);
+    });
+  }
+  function renderCats() {
+    var box = document.getElementById('cats');
+    box.innerHTML = '';
+    document.getElementById('toggleCats').textContent = showAllCats ? '只顯示呢張卡嘅類別' : '顯示全部類別';
+    if (!sel.card && !showAllCats) {
+      var hint = document.createElement('div');
+      hint.textContent = '請先揀信用卡';
+      hint.style.cssText = 'padding:10px 2px;font-size:15px;opacity:.65;';
+      box.appendChild(hint);
+      return;
+    }
+    var list = showAllCats ? ALL_CATS.map(function (v) { return [v, v]; }) : (CARD_CATS[sel.card] || []);
+    list.forEach(function (pair) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.textContent = pair[0];
+      if (sel.cat === pair[1]) b.classList.add('sel');
+      b.onclick = function () {
+        sel.cat = pair[1];
+        var kids = box.children;
+        for (var i = 0; i < kids.length; i++) kids[i].classList.toggle('sel', kids[i] === b);
+        box.classList.remove('miss');
+      };
+      box.appendChild(b);
+    });
+  }
+  buildCards();
+  renderCats();
+  document.getElementById('toggleCats').onclick = function () { showAllCats = !showAllCats; if (showAllCats) sel.cat = null; renderCats(); };
+
+  var msg = document.getElementById('msg');
+  var submitBtn = document.getElementById('submit');
+  var againBtn = document.getElementById('again');
+  submitBtn.onclick = function () {
+    var amt = document.getElementById('amount').value.trim();
+    var ok = true;
+    if (!sel.card) { document.getElementById('cards').classList.add('miss'); ok = false; }
+    if (!sel.cat) { document.getElementById('cats').classList.add('miss'); ok = false; }
+    if (!amt || isNaN(parseFloat(amt)) || parseFloat(amt) <= 0) { document.getElementById('amount').classList.add('miss'); ok = false; }
+    if (!ok) { msg.innerHTML = '<span class="err">仲欠資料，已用紅框標住</span>'; return; }
+    document.getElementById('amount').classList.remove('miss');
+    submitBtn.disabled = true; msg.textContent = '入緊數…';
+    var data = { card: sel.card, cat: sel.cat, amount: amt, merchant: document.getElementById('merchant').value.trim() };
+    jsonp({ fn: 'record', code: savedCode, card: data.card, cat: data.cat, amount: data.amount, merchant: data.merchant }, function (res) {
+      if (res && res.ok) {
+        msg.textContent = '已記低 ✓ ' + data.card + '／' + data.cat + '／$' + data.amount;
+        againBtn.style.display = 'block';
+      } else if (res && res.error === 'code') {
+        lockWith('認證碼已失效，請重新輸入');
+        window.scrollTo(0, 0);
+      } else {
+        msg.innerHTML = '<span class="err">傳送失敗，請檢查網絡再試一次</span>';
+        submitBtn.disabled = false;
+      }
+    });
+  };
+  againBtn.onclick = function () {
+    document.getElementById('amount').value = '';
+    document.getElementById('merchant').value = '';
+    msg.textContent = ''; againBtn.style.display = 'none'; submitBtn.disabled = false;
+    window.scrollTo(0, 0);
+  };
+</script>
+</body>
+</html>
