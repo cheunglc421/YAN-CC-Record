@@ -43,6 +43,19 @@
   .note { font-size: 13px; opacity: .7; margin-top: 10px; }
   #backBtn { min-height: 44px; padding: 8px 14px; font-size: 15px; border-radius: 10px; border: 1.5px solid #999; background: transparent; color: inherit; cursor: pointer; margin-bottom: 10px; }
   .big { font-size: 22px; font-weight: 700; }
+  #listReload { width: 100%; min-height: 58px; font-size: 19px; font-weight: 700; border: none; border-radius: 14px; background: #1c6b3c; color: #fff; cursor: pointer; }
+  #listReload:disabled { opacity: .55; }
+  #listMsg { text-align: center; font-size: 16px; margin-top: 12px; min-height: 22px; }
+  .erow { width: 100%; text-align: left; padding: 11px 13px; margin-bottom: 8px; font-size: 15px; border: 1.5px solid #cfcfc9; border-radius: 12px; background: #fff; cursor: pointer; color: inherit; }
+  @media (prefers-color-scheme: dark) { .erow { background:#262624 !important; border-color:#3d3d3a !important; color:#f2f2ef; } select { background:#262624 !important; color:#f2f2ef; border-color:#3d3d3a !important; } }
+  .erow .r1 { display: flex; justify-content: space-between; font-weight: 700; }
+  .erow .r2 { opacity: .75; margin-top: 2px; }
+  #editBack { min-height: 44px; padding: 8px 14px; font-size: 15px; border-radius: 10px; border: 1.5px solid #999; background: transparent; color: inherit; cursor: pointer; margin-bottom: 10px; }
+  select { width: 100%; font-size: 17px; padding: 12px; border: 1.5px solid #cfcfc9; border-radius: 12px; background: #fff; color: inherit; }
+  #saveEdit { width: 100%; min-height: 56px; font-size: 18px; font-weight: 700; border: none; border-radius: 14px; background: #1c6b3c; color: #fff; cursor: pointer; margin-top: 14px; }
+  #saveEdit:disabled { opacity: .55; }
+  #delEdit { width: 100%; min-height: 50px; font-size: 16px; border-radius: 12px; border: 1.5px solid #d43a2f; background: transparent; color: #d43a2f; cursor: pointer; margin-top: 10px; }
+  #editMsg { text-align: center; font-size: 16px; margin-top: 12px; min-height: 22px; }
   #lock { position: fixed; inset: 0; background: inherit; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
   #lock h1 { font-size: 24px; margin-bottom: 8px; }
   #lock p { opacity: .7; margin: 0 0 18px; font-size: 15px; }
@@ -65,6 +78,7 @@
 <h1>Yan記帳</h1>
 <div class="tabs">
   <button class="tab sel" id="tabRec" type="button">記帳</button>
+  <button class="tab" id="tabList" type="button">明細</button>
   <button class="tab" id="tabQuota" type="button">額度</button>
 </div>
 <div id="viewRec">
@@ -82,6 +96,25 @@
   <div id="msg"></div>
   <button id="again">再記一筆</button>
 </div>
+</div>
+<div id="viewList" style="display:none;">
+  <button id="listReload" type="button">載入明細</button>
+  <div id="listMsg"></div>
+  <div id="entryList"></div>
+  <div id="entryEdit" style="display:none;">
+    <button id="editBack" type="button">← 返回明細</button>
+    <h2>信用卡</h2>
+    <select id="editCard"></select>
+    <h2>消費類別</h2>
+    <select id="editCat"></select>
+    <h2>金額 HK$</h2>
+    <input id="editAmount" type="number" inputmode="decimal" min="0" step="any">
+    <h2>商戶／備註（可留空）</h2>
+    <input id="editMerchant" class="small" type="text">
+    <button id="saveEdit" type="button">儲存修改</button>
+    <button id="delEdit" type="button">刪除呢筆</button>
+    <div id="editMsg"></div>
+  </div>
 </div>
 <div id="viewQuota" style="display:none;">
   <button id="syncBtn" type="button">同步 Google 資料</button>
@@ -239,6 +272,7 @@
     var data = { card: sel.card, cat: sel.cat, amount: amt, merchant: document.getElementById('merchant').value.trim() };
     jsonp({ fn: 'record', code: savedCode, card: data.card, cat: data.cat, amount: data.amount, merchant: data.merchant }, function (res) {
       if (res && res.ok) {
+        entriesCache = null; quotaData = null;
         msg.textContent = '已記低 ✓ ' + data.card + '／' + data.cat + '／$' + data.amount;
         againBtn.style.display = 'block';
       } else if (res && res.error === 'code') {
@@ -258,14 +292,113 @@
   };
 
   // ===== 分頁 =====
-  document.getElementById('tabRec').onclick = function () { switchTab(false); };
-  document.getElementById('tabQuota').onclick = function () { switchTab(true); };
-  function switchTab(quota) {
-    document.getElementById('tabRec').classList.toggle('sel', !quota);
-    document.getElementById('tabQuota').classList.toggle('sel', quota);
-    document.getElementById('viewRec').style.display = quota ? 'none' : '';
-    document.getElementById('viewQuota').style.display = quota ? '' : 'none';
+  function switchView(name) {
+    document.getElementById('tabRec').classList.toggle('sel', name === 'rec');
+    document.getElementById('tabList').classList.toggle('sel', name === 'list');
+    document.getElementById('tabQuota').classList.toggle('sel', name === 'quota');
+    document.getElementById('viewRec').style.display = name === 'rec' ? '' : 'none';
+    document.getElementById('viewList').style.display = name === 'list' ? '' : 'none';
+    document.getElementById('viewQuota').style.display = name === 'quota' ? '' : 'none';
+    if (name === 'list') loadEntries(false);
+    window.scrollTo(0, 0);
   }
+  document.getElementById('tabRec').onclick = function () { switchView('rec'); };
+  document.getElementById('tabList').onclick = function () { switchView('list'); };
+  document.getElementById('tabQuota').onclick = function () { switchView('quota'); };
+
+  // ===== 明細 =====
+  var entriesCache = null;
+  function loadEntries(force) {
+    if (entriesCache && !force) { renderList(); return; }
+    var listMsg = document.getElementById('listMsg');
+    listMsg.textContent = '載入緊…';
+    jsonp({ fn: 'entries', code: savedCode }, function (res) {
+      if (res && res.ok && res.entries) {
+        entriesCache = res.entries;
+        quotaData = res.entries;
+        listMsg.textContent = '';
+        renderList();
+      } else if (res && res.error === 'code') {
+        lockWith('認證碼已失效，請重新輸入');
+      } else {
+        listMsg.innerHTML = '<span class="err">載入失敗，請再試一次</span>';
+      }
+    });
+  }
+  document.getElementById('listReload').onclick = function () { loadEntries(true); };
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
+  function renderList() {
+    var box = document.getElementById('entryList');
+    document.getElementById('entryEdit').style.display = 'none';
+    box.style.display = '';
+    box.innerHTML = '';
+    if (!entriesCache) return;
+    var sorted = entriesCache.slice().sort(function (a, b) { return b.ts - a.ts; });
+    if (!sorted.length) { box.innerHTML = '<div class="note">未有紀錄</div>'; return; }
+    sorted.forEach(function (e) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'erow';
+      b.innerHTML = '<div class="r1"><span>' + fmtDate(e.ts) + ' ' + e.card + '</span><span>$' + e.amount.toLocaleString('en-HK') + '</span></div>' +
+        '<div class="r2">' + e.cat + (e.merchant ? '・' + e.merchant : '') + '</div>';
+      b.onclick = function () { openEdit(e); };
+      box.appendChild(b);
+    });
+  }
+  var editingId = null;
+  function fillSelect(selEl, options, value) {
+    selEl.innerHTML = '';
+    options.forEach(function (o) {
+      var op = document.createElement('option');
+      op.value = o; op.textContent = o;
+      if (o === value) op.selected = true;
+      selEl.appendChild(op);
+    });
+  }
+  function openEdit(e) {
+    editingId = e.id;
+    document.getElementById('entryList').style.display = 'none';
+    document.getElementById('listMsg').textContent = '';
+    var ed = document.getElementById('entryEdit');
+    ed.style.display = '';
+    fillSelect(document.getElementById('editCard'), CARDS, e.card);
+    fillSelect(document.getElementById('editCat'), ALL_CATS, e.cat);
+    document.getElementById('editAmount').value = e.amount;
+    document.getElementById('editMerchant').value = e.merchant || '';
+    document.getElementById('editMsg').textContent = '';
+    window.scrollTo(0, 0);
+  }
+  document.getElementById('editBack').onclick = function () { renderList(); };
+  document.getElementById('saveEdit').onclick = function () {
+    var amt = document.getElementById('editAmount').value.trim();
+    var editMsg = document.getElementById('editMsg');
+    if (!amt || isNaN(parseFloat(amt)) || parseFloat(amt) <= 0) { editMsg.innerHTML = '<span class="err">金額唔啱</span>'; return; }
+    var btn = document.getElementById('saveEdit');
+    btn.disabled = true; editMsg.textContent = '儲存緊…';
+    jsonp({ fn: 'update', code: savedCode, id: editingId, card: document.getElementById('editCard').value, cat: document.getElementById('editCat').value, amount: amt, merchant: document.getElementById('editMerchant').value.trim() }, function (res) {
+      btn.disabled = false;
+      if (res && res.ok) {
+        entriesCache = null; quotaData = null;
+        editMsg.textContent = '已儲存 ✓';
+        loadEntries(true);
+      } else if (res && res.error === 'code') { lockWith('認證碼已失效，請重新輸入'); }
+      else { editMsg.innerHTML = '<span class="err">儲存失敗，請再試一次</span>'; }
+    });
+  };
+  document.getElementById('delEdit').onclick = function () {
+    if (!confirm('真係要刪除呢筆？')) return;
+    var editMsg = document.getElementById('editMsg');
+    editMsg.textContent = '刪除緊…';
+    jsonp({ fn: 'delete', code: savedCode, id: editingId }, function (res) {
+      if (res && res.ok) {
+        entriesCache = null; quotaData = null;
+        loadEntries(true);
+      } else if (res && res.error === 'code') { lockWith('認證碼已失效，請重新輸入'); }
+      else { editMsg.innerHTML = '<span class="err">刪除失敗，請再試一次</span>'; }
+    });
+  };
 
   // ===== 額度計算 =====
   var quotaData = null;
