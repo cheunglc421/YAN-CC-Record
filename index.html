@@ -200,15 +200,16 @@
   codeInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') unlockBtn.onclick(); });
   if (savedCode) { lockMsg.textContent = '驗證緊…'; tryCode(savedCode, true); }
 
-  var CARDS = ['恒生 MMPOWER','HSBC RED','AEON WAKUWAKU','中銀 SOGO Visa','安信 WeWa','HSBC EveryMile'];
-  var ALL_CATS = ['網購 - 一般','網購 - 指定商戶','指定商戶 - RED 8%','網上娛樂／服飾','手機支付','旅遊簽賬','海外實體 - 外幣','本地實體 - 一般','本地交通／咖啡輕食','其他','日本實體簽賬','SOGO 店內','指定Go商戶'];
+  var CARDS = ['恒生 MMPOWER','HSBC RED','AEON WAKUWAKU','中銀 SOGO Visa','安信 WeWa','HSBC EveryMile','恒生 Travel+'];
+  var ALL_CATS = ['網購 - 一般','網購 - 指定商戶','指定商戶 - RED 8%','網上娛樂／服飾','手機支付','旅遊簽賬','海外實體 - 外幣','本地實體 - 一般','本地交通／咖啡輕食','其他','日本實體簽賬','SOGO 店內','指定Go商戶','指定地區實體','本地餐飲'];
   var CARD_CATS = {
     '恒生 MMPOWER': [['網購 - 指定商戶（8%）','網購 - 指定商戶'],['網上娛樂／服飾（8%）','網上娛樂／服飾'],['網購 - 一般（5%）','網購 - 一般'],['海外實體 - 外幣（4%）','海外實體 - 外幣']],
     'HSBC RED': [['指定商戶 - RED 8%（8%）','指定商戶 - RED 8%'],['網購 - 一般（4%）','網購 - 一般'],['網購 - 指定商戶（4%）','網購 - 指定商戶']],
     'AEON WAKUWAKU': [['網購 - 一般（6%）','網購 - 一般'],['網購 - 指定商戶（6%）','網購 - 指定商戶'],['日本實體簽賬（6%）','日本實體簽賬'],['本地實體 - 一般（餐飲 1%）','本地實體 - 一般']],
     '中銀 SOGO Visa': [['手機支付（5.4%）','手機支付'],['SOGO 店內（5%）','SOGO 店內']],
     '安信 WeWa': [['手機支付（4%）','手機支付'],['海外實體 - 外幣（4%）','海外實體 - 外幣']],
-    'HSBC EveryMile': [['網購 - 指定商戶（約2.5%）','網購 - 指定商戶'],['旅遊簽賬（約2.5%）','旅遊簽賬'],['海外實體 - 外幣（約2.5%）','海外實體 - 外幣'],['本地交通／咖啡輕食（約2.5%）','本地交通／咖啡輕食']]
+    'HSBC EveryMile': [['網購 - 指定商戶（約2.5%）','網購 - 指定商戶'],['旅遊簽賬（約2.5%）','旅遊簽賬'],['海外實體 - 外幣（約2.5%）','海外實體 - 外幣'],['本地交通／咖啡輕食（約2.5%）','本地交通／咖啡輕食']],
+    '恒生 Travel+': [['指定地區實體・日韓泰台澳內地（7%）','指定地區實體'],['海外實體 - 外幣（5%）','海外實體 - 外幣'],['本地餐飲（5%）','本地餐飲']]
   };
   var sel = { card: null, cat: null };
   var showAllCats = false;
@@ -472,6 +473,16 @@
       var desSpend = sumCat(entries, ['網購 - 指定商戶', '旅遊簽賬', '海外實體 - 外幣', '本地交通／咖啡輕食']);
       r.miles = Math.floor(desSpend / 2 + (total - desSpend) / 5);
       r.pools.push({ name: '指定商戶 $2／里（冇上限）', used: desSpend, cap: null, unit: 'info' });
+    } else if (card === '恒生 Travel+') {
+      var extraRateT = { '指定地區實體': 0.066, '海外實體 - 外幣': 0.046, '本地餐飲': 0.046 };
+      var extraT = 0;
+      entries.forEach(function (e) { extraT += e.amount * (extraRateT[e.cat] || 0); });
+      extraT = Math.min(extraT, 500);
+      var metT = total >= 6000;
+      r.rebate = total * 0.004 + (metT ? extraT : 0);
+      r.pools.push({ name: '額外回贈上限（每月）', used: metT ? extraT : 0, cap: 500, unit: 'rebate', remainSpendByCat: metT ? [['指定地區實體（7%）', (500 - extraT) / 0.066], ['海外實體／本地餐飲（5%）', (500 - extraT) / 0.046]] : [] });
+      r.notes.push(metT ? '已達到每月 $6,000 簽賬門檻，額外回贈已解鎖。' : '未達到每月 $6,000 簽賬門檻（現 ' + money(total) + '），額外回贈未解鎖，暫只計基本 0.4%。');
+      r.notes.push('指定地區：日本、韓國、泰國、台灣、澳門、內地實體店外幣簽賬 7%（要先喺恒生登記）。');
     }
     return r;
   }
