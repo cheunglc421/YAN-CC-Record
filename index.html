@@ -87,8 +87,13 @@
 <h2>消費類別</h2>
 <div class="grid" id="cats"></div>
 <button id="toggleCats" type="button" style="margin-top:9px;min-height:44px;padding:8px 14px;font-size:14px;border-radius:10px;border:1.5px dashed #999;background:transparent;color:inherit;cursor:pointer;">顯示全部類別</button>
-<h2>金額 HK$</h2>
+<h2 id="amtTitle">金額 HK$</h2>
+<div id="curRow" class="grid" style="display:none;margin-bottom:9px;">
+  <button type="button" class="chip" id="curJPY">¥ 日圓</button>
+  <button type="button" class="chip sel" id="curHKD">HK$ 港幣</button>
+</div>
 <input id="amount" type="number" inputmode="decimal" min="0" step="any" placeholder="例如 128">
+<div id="fxRow" style="display:none;margin-top:8px;font-size:15px;">匯率 1¥ = HK$ <input id="fxRate" type="number" inputmode="decimal" step="any" style="width:100px;display:inline-block;padding:6px 8px;font-size:15px;"> <span id="fxConv"></span></div>
 <h2>商戶／備註（可留空）</h2>
 <input id="merchant" class="small" type="text" placeholder="例如 惠康">
 <div id="bar">
@@ -225,6 +230,8 @@
         for (var i = 0; i < kids.length; i++) kids[i].classList.toggle('sel', kids[i] === b);
         box.classList.remove('miss');
         renderCats();
+        document.getElementById('curRow').style.display = (t === '恒生 Travel+') ? '' : 'none';
+        if (t !== '恒生 Travel+') setCur('HKD');
       };
       box.appendChild(b);
     });
@@ -258,6 +265,47 @@
   renderCats();
   document.getElementById('toggleCats').onclick = function () { showAllCats = !showAllCats; if (showAllCats) sel.cat = null; renderCats(); };
 
+  // ===== Travel+ 日圓／港幣 =====
+  var cur = 'HKD';
+  var fxRateVal = 0.051;
+  try { var savedFx = parseFloat(localStorage.getItem('yan_fx_jpy')); if (savedFx > 0) fxRateVal = savedFx; } catch (e) {}
+  var fxRateEl = document.getElementById('fxRate');
+  fxRateEl.value = fxRateVal;
+  function updateFxConv() {
+    var amt = parseFloat(document.getElementById('amount').value);
+    var rate = parseFloat(fxRateEl.value);
+    document.getElementById('fxConv').textContent = (amt > 0 && rate > 0) ? '≈ HK$' + (amt * rate).toLocaleString('en-HK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  }
+  function setCur(c) {
+    cur = c;
+    document.getElementById('curJPY').classList.toggle('sel', c === 'JPY');
+    document.getElementById('curHKD').classList.toggle('sel', c === 'HKD');
+    document.getElementById('amtTitle').textContent = c === 'JPY' ? '金額 ¥' : '金額 HK$';
+    document.getElementById('fxRow').style.display = c === 'JPY' ? '' : 'none';
+    updateFxConv();
+  }
+  document.getElementById('curJPY').onclick = function () { setCur('JPY'); };
+  document.getElementById('curHKD').onclick = function () { setCur('HKD'); };
+  document.getElementById('amount').addEventListener('input', updateFxConv);
+  fxRateEl.addEventListener('input', function () {
+    var rate = parseFloat(fxRateEl.value);
+    if (rate > 0) { fxRateVal = rate; try { localStorage.setItem('yan_fx_jpy', String(rate)); } catch (e) {} }
+    updateFxConv();
+  });
+  function refreshFx() {
+    try {
+      fetch('https://open.er-api.com/v6/latest/JPY').then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.rates && j.rates.HKD > 0) {
+          fxRateVal = Math.round(j.rates.HKD * 100000) / 100000;
+          fxRateEl.value = fxRateVal;
+          try { localStorage.setItem('yan_fx_jpy', String(fxRateVal)); } catch (e) {}
+          updateFxConv();
+        }
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  refreshFx();
+
   var msg = document.getElementById('msg');
   var submitBtn = document.getElementById('submit');
   var againBtn = document.getElementById('again');
@@ -271,6 +319,13 @@
     document.getElementById('amount').classList.remove('miss');
     submitBtn.disabled = true; msg.textContent = '入緊數…';
     var data = { card: sel.card, cat: sel.cat, amount: amt, merchant: document.getElementById('merchant').value.trim() };
+    if (sel.card === '恒生 Travel+' && cur === 'JPY') {
+      var rate = parseFloat(fxRateEl.value);
+      if (!(rate > 0)) { msg.innerHTML = '<span class="err">匯率唔啱</span>'; submitBtn.disabled = false; return; }
+      var jpyAmt = parseFloat(amt);
+      data.amount = String(Math.round(jpyAmt * rate * 100) / 100);
+      data.merchant = (data.merchant ? data.merchant + ' ' : '') + '¥' + jpyAmt.toLocaleString('en-HK');
+    }
     jsonp({ fn: 'record', code: savedCode, card: data.card, cat: data.cat, amount: data.amount, merchant: data.merchant }, function (res) {
       if (res && res.ok) {
         entriesCache = null; quotaData = null;
@@ -288,6 +343,7 @@
   againBtn.onclick = function () {
     document.getElementById('amount').value = '';
     document.getElementById('merchant').value = '';
+    updateFxConv();
     msg.textContent = ''; againBtn.style.display = 'none'; submitBtn.disabled = false;
     window.scrollTo(0, 0);
   };
