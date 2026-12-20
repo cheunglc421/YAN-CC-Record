@@ -500,6 +500,7 @@
       entries.forEach(function (e) { extra += e.amount * (extraRate[e.cat] || 0); });
       extra = Math.min(extra, 500);
       var met = total >= 3000;
+      r.threshold = { required: 3000, spent: total };
       r.rebate = total * 0.004 + (met ? extra : 0);
       r.pools.push({ name: '額外回贈上限（每月）', used: met ? extra : 0, cap: 500, unit: 'rebate', remainSpendByCat: met ? [['網購 - 指定商戶／網上娛樂・服飾（8%）', (500 - extra) / 0.076], ['網購 - 一般（5%）', (500 - extra) / 0.046], ['海外實體 - 外幣（4%）', (500 - extra) / 0.036]] : [] });
       r.notes.push(met ? '已達到每月 $3,000 簽賬門檻，額外回贈已解鎖。' : '未達到每月 $3,000 簽賬門檻（現 ' + money(total) + '），額外回贈未解鎖，暫只計基本 0.4%。');
@@ -528,6 +529,7 @@
     } else if (card === '安信 WeWa') {
       var poolSpend = sumCat(entries, ['手機支付', '海外實體 - 外幣']);
       var metW = total >= 1500;
+      r.threshold = { required: 1500, spent: total };
       var extraUsedW = metW ? Math.min(poolSpend * 0.036, 200) : 0;
       r.rebate = total * 0.004 + extraUsedW;
       r.pools.push({ name: '自選（手機支付）＋海外 4%', used: Math.min(poolSpend, 5556), cap: 5556, unit: 'spend' });
@@ -542,6 +544,7 @@
       entries.forEach(function (e) { extraT += e.amount * (extraRateT[e.cat] || 0); });
       extraT = Math.min(extraT, 500);
       var metT = total >= 6000;
+      r.threshold = { required: 6000, spent: total };
       r.rebate = total * 0.004 + (metT ? extraT : 0);
       r.pools.push({ name: '額外回贈上限（每月）', used: metT ? extraT : 0, cap: 500, unit: 'rebate', remainSpendByCat: metT ? [['指定地區實體（7%）', (500 - extraT) / 0.066], ['海外實體／本地餐飲（5%）', (500 - extraT) / 0.046]] : [] });
       r.notes.push(metT ? '已達到每月 $6,000 簽賬門檻，額外回贈已解鎖。' : '未達到每月 $6,000 簽賬門檻（現 ' + money(total) + '），額外回贈未解鎖，暫只計基本 0.4%。');
@@ -595,6 +598,12 @@
     html += '<p>總共消費<br><span class="big">' + money(r.total) + '</span></p>';
     if (r.miles !== null) html += '<p>累積里數<br><span class="big">' + r.miles.toLocaleString('en-HK') + ' 里</span></p>';
     else html += '<p>預計已賺回贈<br><span class="big">' + money(r.rebate) + '</span></p>';
+    if (r.threshold) {
+      var tpct = Math.min(r.threshold.spent / r.threshold.required * 100, 100);
+      html += '<div class="pool"><div class="pname">每月簽賬門檻</div>';
+      html += '<div>已簽 ' + money(r.threshold.spent) + ' ／ 門檻 ' + money(r.threshold.required) + (r.threshold.spent >= r.threshold.required ? '（已達標 ✓）' : '（仲差 ' + money(r.threshold.required - r.threshold.spent) + '）') + '</div>';
+      html += '<div class="bar2"><div style="width:' + tpct + '%"></div></div></div>';
+    }
     r.pools.forEach(function (pool) {
       html += '<div class="pool"><div class="pname">' + pool.name + '</div>';
       if (pool.unit === 'spend') {
