@@ -309,6 +309,12 @@
   var msg = document.getElementById('msg');
   var submitBtn = document.getElementById('submit');
   var againBtn = document.getElementById('again');
+  // reqId identifies one submit; automatic retry on the alt URL and a manual
+  // re-tap after a failure message reuse it, so the backend writes only once.
+  // Editing amount/merchant starts a fresh submit identity.
+  var pendingReqId = null;
+  function nextReqId() { if (!pendingReqId) pendingReqId = Date.now() + '-' + Math.floor(Math.random() * 1000000000); return pendingReqId; }
+  ['amount', 'merchant'].forEach(function (id) { var el = document.getElementById(id); if (el) el.addEventListener('input', function () { pendingReqId = null; }); });
   submitBtn.onclick = function () {
     var amt = document.getElementById('amount').value.trim();
     var ok = true;
@@ -326,8 +332,9 @@
       data.amount = String(Math.round(jpyAmt * rate * 100) / 100);
       data.merchant = (data.merchant ? data.merchant + ' ' : '') + '¥' + jpyAmt.toLocaleString('en-HK');
     }
-    jsonp({ fn: 'record', code: savedCode, card: data.card, cat: data.cat, amount: data.amount, merchant: data.merchant }, function (res) {
+    jsonp({ fn: 'record', code: savedCode, reqId: nextReqId(), card: data.card, cat: data.cat, amount: data.amount, merchant: data.merchant }, function (res) {
       if (res && res.ok) {
+        pendingReqId = null;
         entriesCache = null; quotaData = null;
         msg.textContent = '已記低 ✓ ' + data.card + '／' + data.cat + '／$' + data.amount;
         againBtn.style.display = 'block';
