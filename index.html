@@ -644,6 +644,7 @@
     var d = document.getElementById('quotaDetail');
     d.style.display = '';
     var html = '<button id="backBtn" type="button">← 返回</button>';
+    html += '<div class="pnav"><button id="qPrev" type="button">◀</button><span>' + periodName() + '</span><button id="qNext" type="button"' + (periodOffset >= 0 ? ' disabled' : '') + '>▶</button></div>';
     html += '<h2>' + r.card + '</h2>';
     html += '<div class="note">Period：' + r.periodLabel + '</div>';
     html += '<p>總共消費<br><span class="big">' + money(r.total) + '</span></p>';
@@ -680,6 +681,8 @@
     html += '<h2>今期明細（撳入去改）</h2><div id="qEntries"></div>';
     d.innerHTML = html;
     document.getElementById('backBtn').onclick = function () { renderQuotaList(); };
+    document.getElementById('qPrev').onclick = function () { periodOffset--; renderQuotaDetail(computeCard(r.card, quotaData)); };
+    document.getElementById('qNext').onclick = function () { if (periodOffset < 0) { periodOffset++; renderQuotaDetail(computeCard(r.card, quotaData)); } };
     var qbox = document.getElementById('qEntries');
     var qlist = (quotaData || []).filter(function (e) {
       return e.card === r.card && e.ts >= r.periodStart && e.ts <= r.periodEnd;
