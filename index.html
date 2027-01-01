@@ -21,6 +21,7 @@
   .miss { outline: 2.5px solid #d43a2f; outline-offset: 2px; }
   input { width: 100%; font-size: 20px; padding: 13px; border: 1.5px solid #cfcfc9; border-radius: 12px; background: #fff; }
   input.small { font-size: 16px; padding: 11px; }
+  input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; }
   #bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); background: inherit; }
   #submit { width: 100%; min-height: 58px; font-size: 19px; font-weight: 700; border: none; border-radius: 14px; background: #1c6b3c; color: #fff; cursor: pointer; }
   #submit:disabled { opacity: .55; }
@@ -92,6 +93,8 @@
 <h2>消費類別</h2>
 <div class="grid" id="cats"></div>
 <button id="toggleCats" type="button" style="margin-top:9px;min-height:44px;padding:8px 14px;font-size:14px;border-radius:10px;border:1.5px dashed #999;background:transparent;color:inherit;cursor:pointer;">顯示全部類別</button>
+<h2>日期（補記舊數先改）</h2>
+<input id="recDate" type="date">
 <h2 id="amtTitle">金額 HK$</h2>
 <div id="curRow" class="grid" style="display:none;margin-bottom:9px;">
   <button type="button" class="chip" id="curJPY">¥ 日圓</button>
@@ -101,8 +104,6 @@
 <div id="fxRow" style="display:none;margin-top:8px;font-size:15px;">匯率 1¥ = HK$ <input id="fxRate" type="number" inputmode="decimal" step="any" style="width:100px;display:inline-block;padding:6px 8px;font-size:15px;"> <span id="fxConv"></span></div>
 <h2>商戶／備註（可留空）</h2>
 <input id="merchant" class="small" type="text" placeholder="例如 惠康">
-<h2>日期（補記舊數先改）</h2>
-<input id="recDate" type="date">
 <div id="bar">
   <button id="submit">記低佢</button>
   <div id="msg"></div>
