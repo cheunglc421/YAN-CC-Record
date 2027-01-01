@@ -43,6 +43,11 @@
   .note { font-size: 13px; opacity: .7; margin-top: 10px; }
   #backBtn { min-height: 44px; padding: 8px 14px; font-size: 15px; border-radius: 10px; border: 1.5px solid #999; background: transparent; color: inherit; cursor: pointer; margin-bottom: 10px; }
   .big { font-size: 22px; font-weight: 700; }
+  .pnav { display: flex; align-items: center; gap: 9px; margin: 12px 0 4px; }
+  .pnav button { flex: 0 0 56px; min-height: 48px; font-size: 18px; border-radius: 12px; border: 1.5px solid #cfcfc9; background: #fff; color: inherit; cursor: pointer; }
+  .pnav button:disabled { opacity: .35; }
+  .pnav span { flex: 1; text-align: center; font-weight: 700; font-size: 16px; }
+  @media (prefers-color-scheme: dark) { .pnav button { background:#262624; border-color:#3d3d3a; } }
   #listReload { width: 100%; min-height: 58px; font-size: 19px; font-weight: 700; border: none; border-radius: 14px; background: #1c6b3c; color: #fff; cursor: pointer; }
   #listReload:disabled { opacity: .55; }
   #listMsg { text-align: center; font-size: 16px; margin-top: 12px; min-height: 22px; }
@@ -96,6 +101,8 @@
 <div id="fxRow" style="display:none;margin-top:8px;font-size:15px;">匯率 1¥ = HK$ <input id="fxRate" type="number" inputmode="decimal" step="any" style="width:100px;display:inline-block;padding:6px 8px;font-size:15px;"> <span id="fxConv"></span></div>
 <h2>商戶／備註（可留空）</h2>
 <input id="merchant" class="small" type="text" placeholder="例如 惠康">
+<h2>日期（補記舊數先改）</h2>
+<input id="recDate" type="date">
 <div id="bar">
   <button id="submit">記低佢</button>
   <div id="msg"></div>
@@ -116,6 +123,8 @@
     <input id="editAmount" type="number" inputmode="decimal" min="0" step="any">
     <h2>商戶／備註（可留空）</h2>
     <input id="editMerchant" class="small" type="text">
+    <h2>日期</h2>
+    <input id="editDate" type="date">
     <button id="saveEdit" type="button">儲存修改</button>
     <button id="delEdit" type="button">刪除呢筆</button>
     <div id="editMsg"></div>
@@ -124,6 +133,7 @@
 <div id="viewQuota" style="display:none;">
   <button id="syncBtn" type="button">同步 Google 資料</button>
   <div id="quotaMsg"></div>
+  <div class="pnav" id="periodNav" style="display:none;"><button id="prevPeriod" type="button">◀</button><span id="periodLabel"></span><button id="nextPeriod" type="button">▶</button></div>
   <div id="quotaList"></div>
   <div id="quotaDetail" style="display:none;"></div>
 </div>
@@ -307,6 +317,14 @@
   refreshFx();
 
   var msg = document.getElementById('msg');
+  function dateStr(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function tsFromDate(id) {
+    var v = document.getElementById(id).value;
+    if (!v || v === dateStr(new Date())) return Date.now();
+    var t = new Date(v + 'T12:00:00').getTime();
+    return isNaN(t) ? Date.now() : t;
+  }
+  document.getElementById('recDate').value = dateStr(new Date());
   var submitBtn = document.getElementById('submit');
   var againBtn = document.getElementById('again');
   // reqId identifies one submit; automatic retry on the alt URL and a manual
@@ -314,7 +332,7 @@
   // Editing amount/merchant starts a fresh submit identity.
   var pendingReqId = null;
   function nextReqId() { if (!pendingReqId) pendingReqId = Date.now() + '-' + Math.floor(Math.random() * 1000000000); return pendingReqId; }
-  ['amount', 'merchant'].forEach(function (id) { var el = document.getElementById(id); if (el) el.addEventListener('input', function () { pendingReqId = null; }); });
+  ['amount', 'merchant', 'recDate'].forEach(function (id) { var el = document.getElementById(id); if (el) el.addEventListener('input', function () { pendingReqId = null; }); });
   submitBtn.onclick = function () {
     var amt = document.getElementById('amount').value.trim();
     var ok = true;
@@ -332,7 +350,7 @@
       data.amount = String(Math.round(jpyAmt * rate * 100) / 100);
       data.merchant = (data.merchant ? data.merchant + ' ' : '') + '¥' + jpyAmt.toLocaleString('en-HK');
     }
-    jsonp({ fn: 'record', code: savedCode, reqId: nextReqId(), card: data.card, cat: data.cat, amount: data.amount, merchant: data.merchant }, function (res) {
+    jsonp({ fn: 'record', code: savedCode, reqId: nextReqId(), ts: tsFromDate('recDate'), card: data.card, cat: data.cat, amount: data.amount, merchant: data.merchant }, function (res) {
       if (res && res.ok) {
         pendingReqId = null;
         entriesCache = null; quotaData = null;
@@ -350,6 +368,7 @@
   againBtn.onclick = function () {
     document.getElementById('amount').value = '';
     document.getElementById('merchant').value = '';
+    document.getElementById('recDate').value = dateStr(new Date());
     updateFxConv();
     msg.textContent = ''; againBtn.style.display = 'none'; submitBtn.disabled = false;
     window.scrollTo(0, 0);
@@ -412,6 +431,8 @@
     });
   }
   var editingId = null;
+  var editingTs = 0;
+  var editReturnCard = null;
   function fillSelect(selEl, options, value) {
     selEl.innerHTML = '';
     options.forEach(function (o) {
@@ -421,8 +442,10 @@
       selEl.appendChild(op);
     });
   }
-  function openEdit(e) {
+  function openEdit(e, returnCard) {
     editingId = e.id;
+    editingTs = e.ts;
+    editReturnCard = returnCard || null;
     document.getElementById('entryList').style.display = 'none';
     document.getElementById('listMsg').textContent = '';
     var ed = document.getElementById('entryEdit');
@@ -431,22 +454,38 @@
     fillSelect(document.getElementById('editCat'), ALL_CATS, e.cat);
     document.getElementById('editAmount').value = e.amount;
     document.getElementById('editMerchant').value = e.merchant || '';
+    document.getElementById('editDate').value = dateStr(new Date(e.ts));
     document.getElementById('editMsg').textContent = '';
     window.scrollTo(0, 0);
   }
-  document.getElementById('editBack').onclick = function () { renderList(); };
+  function backFromEdit() {
+    if (editReturnCard && quotaData) {
+      var card = editReturnCard; editReturnCard = null;
+      switchView('quota');
+      renderQuotaDetail(computeCard(card, quotaData));
+    } else { editReturnCard = null; renderList(); }
+  }
+  function reloadAndBack() {
+    jsonp({ fn: 'entries', code: savedCode || '' }, function (res) {
+      if (res && res.ok && res.entries) { entriesCache = res.entries; quotaData = res.entries; }
+      backFromEdit();
+    });
+  }
+  document.getElementById('editBack').onclick = function () { backFromEdit(); };
   document.getElementById('saveEdit').onclick = function () {
     var amt = document.getElementById('editAmount').value.trim();
     var editMsg = document.getElementById('editMsg');
     if (!amt || isNaN(parseFloat(amt)) || parseFloat(amt) <= 0) { editMsg.innerHTML = '<span class="err">金額唔啱</span>'; return; }
     var btn = document.getElementById('saveEdit');
     btn.disabled = true; editMsg.textContent = '儲存緊…';
-    jsonp({ fn: 'update', code: savedCode, id: editingId, card: document.getElementById('editCard').value, cat: document.getElementById('editCat').value, amount: amt, merchant: document.getElementById('editMerchant').value.trim() }, function (res) {
+    var edv = document.getElementById('editDate').value;
+    var ets = (edv && edv === dateStr(new Date(editingTs))) ? editingTs : tsFromDate('editDate');
+    jsonp({ fn: 'update', code: savedCode, id: editingId, ts: ets, card: document.getElementById('editCard').value, cat: document.getElementById('editCat').value, amount: amt, merchant: document.getElementById('editMerchant').value.trim() }, function (res) {
       btn.disabled = false;
       if (res && res.ok) {
         entriesCache = null; quotaData = null;
         editMsg.textContent = '已儲存 ✓';
-        loadEntries(true);
+        reloadAndBack();
       } else if (res && res.error === 'code') { lockWith('認證碼已失效，請重新輸入'); }
       else { editMsg.innerHTML = '<span class="err">儲存失敗，請再試一次</span>'; }
     });
@@ -458,7 +497,7 @@
     jsonp({ fn: 'delete', code: savedCode, id: editingId }, function (res) {
       if (res && res.ok) {
         entriesCache = null; quotaData = null;
-        loadEntries(true);
+        reloadAndBack();
       } else if (res && res.error === 'code') { lockWith('認證碼已失效，請重新輸入'); }
       else { editMsg.innerHTML = '<span class="err">刪除失敗，請再試一次</span>'; }
     });
@@ -467,16 +506,17 @@
   // ===== 額度計算 =====
   var quotaData = null;
   function money(n) { return '$' + n.toLocaleString('en-HK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  var periodOffset = 0;
   function monthPeriod(now) {
-    var start = new Date(now.getFullYear(), now.getMonth(), 1);
-    var end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+    var start = new Date(now.getFullYear(), now.getMonth() + periodOffset, 1);
+    var end = new Date(now.getFullYear(), now.getMonth() + periodOffset + 1, 0, 23, 59, 59);
     return { start: start, end: end, label: start.getFullYear() + '年' + (start.getMonth() + 1) + '月1日 – ' + (end.getMonth() + 1) + '月' + end.getDate() + '日' };
   }
   function cyclePeriod(now) {
     var y = now.getFullYear(), m = now.getMonth();
     var start, end;
-    if (now.getDate() >= 13) { start = new Date(y, m, 13); end = new Date(y, m + 1, 12, 23, 59, 59); }
-    else { start = new Date(y, m - 1, 13); end = new Date(y, m, 12, 23, 59, 59); }
+    if (now.getDate() >= 13) { start = new Date(y, m + periodOffset, 13); end = new Date(y, m + periodOffset + 1, 12, 23, 59, 59); }
+    else { start = new Date(y, m - 1 + periodOffset, 13); end = new Date(y, m + periodOffset, 12, 23, 59, 59); }
     return { start: start, end: end, label: start.getFullYear() + '年' + (start.getMonth() + 1) + '月13日 – ' + end.getFullYear() + '年' + (end.getMonth() + 1) + '月12日' };
   }
   function sumCat(entries, cats) {
@@ -492,7 +532,7 @@
     });
     var total = 0;
     entries.forEach(function (e) { total += e.amount; });
-    var r = { card: card, periodLabel: p.label, total: total, rebate: 0, miles: null, pools: [], notes: [] };
+    var r = { card: card, periodLabel: p.label, periodStart: p.start.getTime(), periodEnd: p.end.getTime(), total: total, rebate: 0, miles: null, pools: [], notes: [] };
 
     if (card === '恒生 MMPOWER') {
       var extraRate = { '網購 - 指定商戶': 0.076, '網上娛樂／服飾': 0.076, '網購 - 一般': 0.046, '海外實體 - 外幣': 0.036 };
@@ -574,11 +614,21 @@
       }
     });
   };
+  function periodName() {
+    if (periodOffset === 0) return '今個周期';
+    if (periodOffset === -1) return '上一個周期';
+    return (-periodOffset) + ' 個周期前';
+  }
+  document.getElementById('prevPeriod').onclick = function () { periodOffset--; renderQuotaList(); };
+  document.getElementById('nextPeriod').onclick = function () { if (periodOffset < 0) { periodOffset++; renderQuotaList(); } };
   function renderQuotaList() {
     document.getElementById('quotaDetail').style.display = 'none';
     var box = document.getElementById('quotaList');
     box.style.display = '';
     box.innerHTML = '';
+    document.getElementById('periodNav').style.display = quotaData ? 'flex' : 'none';
+    document.getElementById('periodLabel').textContent = periodName();
+    document.getElementById('nextPeriod').disabled = periodOffset >= 0;
     CARDS.forEach(function (card) {
       var r = computeCard(card, quotaData);
       var b = document.createElement('button');
@@ -626,8 +676,22 @@
     });
     r.notes.forEach(function (n) { html += '<div class="note">' + n + '</div>'; });
     html += '<div class="note">預計回贈按已記錄消費估算，實際以銀行月結單為準。</div>';
+    html += '<h2>今期明細（撳入去改）</h2><div id="qEntries"></div>';
     d.innerHTML = html;
     document.getElementById('backBtn').onclick = function () { renderQuotaList(); };
+    var qbox = document.getElementById('qEntries');
+    var qlist = (quotaData || []).filter(function (e) {
+      return e.card === r.card && e.ts >= r.periodStart && e.ts <= r.periodEnd;
+    }).sort(function (a, b) { return b.ts - a.ts; });
+    if (!qlist.length) qbox.innerHTML = '<div class="note">今期未有紀錄</div>';
+    qlist.forEach(function (e) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'erow';
+      b.innerHTML = '<div class="r1"><span>' + fmtDate(e.ts) + ' ' + e.cat + '</span><span>' + money(e.amount) + '</span></div>' +
+        '<div class="r2">' + (e.merchant || '（冇備註）') + '</div>';
+      b.onclick = function () { switchView('list'); openEdit(e, r.card); };
+      qbox.appendChild(b);
+    });
   }
 </script>
 </body>
